@@ -12,22 +12,41 @@ NUM_TEST_SAMPLES = 12
 NUM_WINDOWS = 10
 SAMPLES_PER_WINDOW = 800  # 8000 samples / 10 windows = 100ms per window
 
-def trim_silence(signal, threshold=0.05, frame_length=160):
+# modify trim silence
+def trim_silence(signal, frame_length=160, click_blind_frames=12, noise_frames=5, noise_multiplier=3.0):
     num_frames = len(signal) // frame_length
     energies = np.array([np.sum(signal[i*frame_length : (i+1)*frame_length]**2) for i in range(num_frames)])
     
-    max_e = np.max(energies)
-    if max_e == 0:
-        return signal
-        
-    norm_energies = energies / max_e
-    active_frames = np.where(norm_energies > threshold)[0]
-    
-    if len(active_frames) == 0:
+    # If the signal is shorter than the click blind spot, return as is
+    if len(energies) <= click_blind_frames:
         return signal 
         
-    start_idx = active_frames[0] * frame_length
-    end_idx = min(len(signal), (active_frames[-1] + 1) * frame_length) 
+    # 1. Isolate valid audio by ignoring the initial button click
+    valid_energies = energies[click_blind_frames:]
+    
+    # 2. Find the noise floor by averaging the quietest frames in the valid audio
+    sorted_energies = np.sort(valid_energies)
+    noise_floor = np.mean(sorted_energies[:noise_frames])
+    
+    # 3. Calculate the dynamic threshold
+    dynamic_threshold = noise_floor * noise_multiplier
+    
+    # Fallback to prevent dividing/comparing against pure digital zero
+    min_threshold = np.max(valid_energies) * 0.02 
+    actual_threshold = max(dynamic_threshold, min_threshold)
+    
+    # 4. Locate the active speech frames within the valid region
+    active_valid_frames = np.where(valid_energies > actual_threshold)[0]
+    
+    if len(active_valid_frames) == 0:
+        return signal 
+        
+    # 5. Map the valid frames back to the absolute timeline
+    start_frame = active_valid_frames[0] + click_blind_frames
+    end_frame = active_valid_frames[-1] + click_blind_frames
+    
+    start_idx = start_frame * frame_length
+    end_idx = min(len(signal), (end_frame + 1) * frame_length) 
     
     return signal[start_idx:end_idx]
 
