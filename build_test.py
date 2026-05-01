@@ -12,6 +12,9 @@ NUM_TEST_SAMPLES = 12
 NUM_WINDOWS = 10
 SAMPLES_PER_WINDOW = 800  # 8000 samples / 10 windows = 100ms per window
 
+# Trapezoidal weighting: emphasize center frames (4, 5) and de-emphasize edges (0, 9)
+FRAME_WEIGHTS = np.array([0.5, 0.8, 1.0, 1.2, 1.5, 1.5, 1.2, 1.0, 0.8, 0.5])
+
 # modify trim silence
 def trim_silence(signal, frame_length=160, click_blind_frames=12, noise_frames=5, noise_multiplier=3.0):
     num_frames = len(signal) // frame_length
@@ -66,14 +69,24 @@ def extract_raw_sequence(signal):
         window = trimmed_signal[w*window_size : (w+1)*window_size]
         
         if len(window) == 0:
-            sequence.append([0.0, 0.0])
+            sequence.append([0.0, 0.0, 0.0])
             continue
             
         energy = np.sum(window ** 2)
         signs = np.sign(window)
         zcr = np.sum(np.abs(np.diff(signs))) / 2
         
-        sequence.append([energy, zcr])
+        # Spectral Centroid Calculation
+        fft_spectrum = np.abs(np.fft.rfft(window))
+        freqs = np.fft.rfftfreq(len(window), d=1/8000)
+        sum_spectrum = np.sum(fft_spectrum)
+        
+        if sum_spectrum == 0:
+            centroid = 0.0
+        else:
+            centroid = np.sum(freqs * fft_spectrum) / sum_spectrum
+        
+        sequence.append([energy, zcr, centroid])
         
     return np.array(sequence)
 
@@ -81,6 +94,7 @@ def build_and_test():
     raw_train_data = {}
     max_energy = 0.0
     max_zcr = 0.0
+    max_centroid = 0.0
     
     print("--- PASS 1: Extracting Training Data & Finding Max Values ---")
     for word in WORDS:
@@ -95,11 +109,12 @@ def build_and_test():
                 # Track global maximums for normalization
                 max_energy = max(max_energy, np.max(seq[:, 0]))
                 max_zcr = max(max_zcr, np.max(seq[:, 1]))
+                max_centroid = max(max_centroid, np.max(seq[:, 2]))
                 
         if word_sequences:
             raw_train_data[word] = np.array(word_sequences)
 
-    print(f"Global Max Energy: {max_energy:.2f} | Global Max ZCR: {max_zcr:.2f}")
+    print(f"Global Max Energy: {max_energy:.2f} | Global Max ZCR: {max_zcr:.2f} | Global Max Centroid: {max_centroid:.2f}")
 
     print("\n--- PASS 2: Normalizing & Building Templates ---")
     templates = {}
@@ -107,8 +122,9 @@ def build_and_test():
         # Normalize the sequences
         sequences[:, :, 0] /= max_energy
         sequences[:, :, 1] /= max_zcr
+        sequences[:, :, 2] /= max_centroid
         
-        # Average the 8 normalized sequences to create the 10x2 master template
+        # Average the 8 normalized sequences to create the 10x3 master template
         templates[word] = np.mean(sequences, axis=0)
         
     # Extra:
@@ -125,8 +141,9 @@ def build_and_test():
         total_distance = 0
         for w in range(NUM_WINDOWS):
             dist = np.sqrt((template1[w, 0] - template2[w, 0])**2 + 
-                           (template1[w, 1] - template2[w, 1])**2)
-            total_distance += dist
+                           (template1[w, 1] - template2[w, 1])**2 +
+                           (template1[w, 2] - template2[w, 2])**2)
+            total_distance += dist * FRAME_WEIGHTS[w]
             
         print(f"Distance between [{word1}] and [{word2}]: {total_distance:.4f}")
 
@@ -149,6 +166,7 @@ def build_and_test():
             # Normalize test data using the global maximums from training
             test_seq[:, 0] /= max_energy
             test_seq[:, 1] /= max_zcr
+            test_seq[:, 2] /= max_centroid
             
             min_distance = float('inf')
             predicted_word = "UNKNOWN"
@@ -159,8 +177,9 @@ def build_and_test():
                 total_distance = 0
                 for w in range(NUM_WINDOWS):
                     dist = np.sqrt((test_seq[w, 0] - template_seq[w, 0])**2 + 
-                                   (test_seq[w, 1] - template_seq[w, 1])**2)
-                    total_distance += dist
+                                   (test_seq[w, 1] - template_seq[w, 1])**2 +
+                                   (test_seq[w, 2] - template_seq[w, 2])**2)
+                    total_distance += dist * FRAME_WEIGHTS[w]
                     
                 print(f"  -> Sequence Distance to {word}: {total_distance:.4f}")
                 
