@@ -199,6 +199,37 @@ def build_and_test():
 
     accuracy = (correct_predictions / NUM_TEST_SAMPLES) * 100
     print(f"\n--- FINAL ACCURACY: {accuracy:.2f}% ({correct_predictions}/{NUM_TEST_SAMPLES}) ---")
+    
+    print("\n--- PASS 4: Validating Training Accuracy ---")
+    correct_train_predictions = 0
+    total_train_samples = len(WORDS) * NUM_TRAIN_SAMPLES
+
+    for expected_word in WORDS:
+        for i in range(1, NUM_TRAIN_SAMPLES + 1):
+            filename = f"{expected_word}_{i}.wav"
+            if os.path.exists(filename):
+                rate, data = wavfile.read(filename)
+                
+                # Extract and locally normalize (same as testing)
+                train_seq = extract_raw_sequence(data)
+                
+                min_distance = float('inf')
+                predicted_word = "UNKNOWN"
+                
+                for template_word, template_seq in templates.items():
+                    total_distance = calculate_dtw_distance(train_seq, template_seq)
+                    
+                    if total_distance < min_distance:
+                        min_distance = total_distance
+                        predicted_word = template_word
+                        
+                if predicted_word == expected_word:
+                    correct_train_predictions += 1
+                else:
+                    print(f"  [WARNING] Training Sample Failed: {filename} - Predicted: {predicted_word}")
+
+    train_accuracy = (correct_train_predictions / total_train_samples) * 100
+    print(f"--- TRAINING ACCURACY: {train_accuracy:.2f}% ({correct_train_predictions}/{total_train_samples}) ---")
 
 if __name__ == "__main__":
     build_and_test()
