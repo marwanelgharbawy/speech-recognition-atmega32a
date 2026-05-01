@@ -1,0 +1,147 @@
+import os
+import numpy as np
+from scipy.io import wavfile
+
+# Configuration
+WORDS = ["ON", "START", "LEFT", "RIGHT"]
+NUM_TRAIN_SAMPLES = 8
+NUM_TEST_SAMPLES = 12
+
+# Sequence Configuration
+NUM_WINDOWS = 10
+SAMPLES_PER_WINDOW = 800  # 8000 samples / 10 windows = 100ms per window
+
+def trim_silence(signal, threshold=0.05, frame_length=160):
+    num_frames = len(signal) // frame_length
+    energies = np.array([np.sum(signal[i*frame_length : (i+1)*frame_length]**2) for i in range(num_frames)])
+    
+    max_e = np.max(energies)
+    if max_e == 0:
+        return signal
+        
+    norm_energies = energies / max_e
+    active_frames = np.where(norm_energies > threshold)[0]
+    
+    if len(active_frames) == 0:
+        return signal 
+        
+    start_idx = active_frames[0] * frame_length
+    end_idx = min(len(signal), (active_frames[-1] + 1) * frame_length) 
+    
+    return signal[start_idx:end_idx]
+
+def extract_raw_sequence(signal):
+    # Remove DC Offset
+    signal = signal.astype(float) - 128.0
+    
+    # Trim the silence
+    trimmed_signal = trim_silence(signal)
+    
+    sequence = []
+    
+    # Dynamically calculate window size based on the trimmed audio length
+    window_size = len(trimmed_signal) // NUM_WINDOWS
+    
+    for w in range(NUM_WINDOWS):
+        window = trimmed_signal[w*window_size : (w+1)*window_size]
+        
+        if len(window) == 0:
+            sequence.append([0.0, 0.0])
+            continue
+            
+        energy = np.sum(window ** 2)
+        signs = np.sign(window)
+        zcr = np.sum(np.abs(np.diff(signs))) / 2
+        
+        sequence.append([energy, zcr])
+        
+    return np.array(sequence)
+
+def build_and_test():
+    raw_train_data = {}
+    max_energy = 0.0
+    max_zcr = 0.0
+    
+    print("--- PASS 1: Extracting Training Data & Finding Max Values ---")
+    for word in WORDS:
+        word_sequences = []
+        for i in range(1, NUM_TRAIN_SAMPLES + 1):
+            filename = f"{word}_{i}.wav"
+            if os.path.exists(filename):
+                rate, data = wavfile.read(filename)
+                seq = extract_raw_sequence(data)
+                word_sequences.append(seq)
+                
+                # Track global maximums for normalization
+                max_energy = max(max_energy, np.max(seq[:, 0]))
+                max_zcr = max(max_zcr, np.max(seq[:, 1]))
+                
+        if word_sequences:
+            raw_train_data[word] = np.array(word_sequences)
+
+    print(f"Global Max Energy: {max_energy:.2f} | Global Max ZCR: {max_zcr:.2f}")
+
+    print("\n--- PASS 2: Normalizing & Building Templates ---")
+    templates = {}
+    for word, sequences in raw_train_data.items():
+        # Normalize the sequences
+        sequences[:, :, 0] /= max_energy
+        sequences[:, :, 1] /= max_zcr
+        
+        # Average the 8 normalized sequences to create the 10x2 master template
+        templates[word] = np.mean(sequences, axis=0)
+
+    print("\n--- PASS 3: Testing with Sequence Matching ---")
+    
+    # Add the labels for the 12 test samples
+    expected_labels = [
+        "START", "ON", "RIGHT", "LEFT", 
+        "START", "ON", "RIGHT", "LEFT", 
+        "START", "ON", "RIGHT", "LEFT"
+    ]
+    correct_predictions = 0
+
+    for i in range(1, NUM_TEST_SAMPLES + 1):
+        filename = f"TEST_{i}.wav"
+        if os.path.exists(filename):
+            rate, data = wavfile.read(filename)
+            test_seq = extract_raw_sequence(data)
+            
+            # Normalize test data using the global maximums from training
+            test_seq[:, 0] /= max_energy
+            test_seq[:, 1] /= max_zcr
+            
+            min_distance = float('inf')
+            predicted_word = "UNKNOWN"
+            
+            print(f"\nFile: {filename}")
+            for word, template_seq in templates.items():
+                # Calculate Euclidean distance frame-by-frame and sum them up
+                total_distance = 0
+                for w in range(NUM_WINDOWS):
+                    dist = np.sqrt((test_seq[w, 0] - template_seq[w, 0])**2 + 
+                                   (test_seq[w, 1] - template_seq[w, 1])**2)
+                    total_distance += dist
+                    
+                print(f"  -> Sequence Distance to {word}: {total_distance:.4f}")
+                
+                if total_distance < min_distance:
+                    min_distance = total_distance
+                    predicted_word = word
+                    
+            print(f">>> PREDICTION: {predicted_word} <<<")
+            
+            # Check prediction against the expected label
+            expected_word = expected_labels[i - 1]
+            if predicted_word == expected_word:
+                correct_predictions += 1
+                print(f"    [Result: CORRECT]")
+            else:
+                print(f"    [Result: INCORRECT - Expected: {expected_word}]")
+
+    # Calculate and print final accuracy
+    accuracy = (correct_predictions / NUM_TEST_SAMPLES) * 100
+    print(f"\n--- FINAL ACCURACY: {accuracy:.2f}% ({correct_predictions}/{NUM_TEST_SAMPLES}) ---")
+
+if __name__ == "__main__":
+    build_and_test()
