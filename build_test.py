@@ -14,6 +14,8 @@ SAMPLES_PER_WINDOW = 800
 
 # Trapezoidal weighting: emphasize center frames (4, 5) and de-emphasize edges (0, 9)
 FRAME_WEIGHTS = np.array([0.5, 0.8, 1.0, 1.2, 1.5, 1.5, 1.2, 1.0, 0.8, 0.5])
+# # Flat weighting to ensure edge consonants ('F', 'T') are fully evaluated
+# FRAME_WEIGHTS = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
 
 def trim_silence(signal, frame_length=160, click_blind_frames=12, noise_frames=5, noise_multiplier=1.5):
     num_frames = len(signal) // frame_length
@@ -102,14 +104,17 @@ def calculate_dtw_distance(seq1, seq2, window=3):
     dtw_matrix[0, 0] = 0
     
     for i in range(1, n + 1):
+        # TIGHTENED WINDOW: window=3 restricts aggressive warping
         start_j = max(1, i - window)
         end_j = min(m + 1, i + window + 1)
         
         for j in range(start_j, end_j):
+            # FEATURE BOOST: Multiply ZCR and Centroid differences by 2.0
             cost = np.sqrt((seq1[i-1, 0] - seq2[j-1, 0])**2 + 
-                           (seq1[i-1, 1] - seq2[j-1, 1])**2 +
-                           (seq1[i-1, 2] - seq2[j-1, 2])**2)
+                           (2.0 * (seq1[i-1, 1] - seq2[j-1, 1]))**2 +
+                           (2.0 * (seq1[i-1, 2] - seq2[j-1, 2]))**2)
             
+            # (Assuming you reverted FRAME_WEIGHTS to the trapezoidal array)
             cost *= FRAME_WEIGHTS[i-1]
             
             dtw_matrix[i, j] = cost + min(dtw_matrix[i-1, j], 
@@ -142,6 +147,10 @@ def build_and_test():
     for word, sequences in raw_train_data.items():
         # Global normalization loop removed here
         templates[word] = np.mean(sequences, axis=0)
+    #     templates = {}
+    # for word, sequences in raw_train_data.items():
+    #     # Changed from np.mean to np.median to prevent temporal smearing
+    #     templates[word] = np.median(sequences, axis=0)
         
     print("\n--- PASS 2.5: Measuring Inter-Word Template Similarities ---")
     print("Higher distance = Better separation between words")
