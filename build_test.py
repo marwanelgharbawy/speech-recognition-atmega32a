@@ -1,6 +1,7 @@
 import os
 import numpy as np
 from scipy.io import wavfile
+from itertools import combinations
 
 # Configuration
 WORDS = ["ON", "START", "LEFT", "RIGHT"]
@@ -90,6 +91,25 @@ def build_and_test():
         
         # Average the 8 normalized sequences to create the 10x2 master template
         templates[word] = np.mean(sequences, axis=0)
+        
+    # Extra:
+    print("\n--- PASS 2.5: Measuring Inter-Word Template Similarities ---")
+    print("Higher distance = Better separation between words")
+    
+    # Generate all unique pairs of the trained words
+    template_pairs = combinations(templates.keys(), 2)
+    
+    for word1, word2 in template_pairs:
+        template1 = templates[word1]
+        template2 = templates[word2]
+        
+        total_distance = 0
+        for w in range(NUM_WINDOWS):
+            dist = np.sqrt((template1[w, 0] - template2[w, 0])**2 + 
+                           (template1[w, 1] - template2[w, 1])**2)
+            total_distance += dist
+            
+        print(f"Distance between [{word1}] and [{word2}]: {total_distance:.4f}")
 
     print("\n--- PASS 3: Testing with Sequence Matching ---")
     
