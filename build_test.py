@@ -90,6 +90,32 @@ def extract_raw_sequence(signal):
         
     return np.array(sequence)
 
+def calculate_dtw_distance(seq1, seq2, window=3):
+    n, m = len(seq1), len(seq2)
+    dtw_matrix = np.full((n + 1, m + 1), float('inf'))
+    dtw_matrix[0, 0] = 0
+    
+    for i in range(1, n + 1):
+        # DTW-lite: Sakoe-Chiba band to limit warping distance and save processing time
+        start_j = max(1, i - window)
+        end_j = min(m + 1, i + window + 1)
+        
+        for j in range(start_j, end_j):
+            # Calculate 3D Euclidean distance for the specific frame alignment
+            cost = np.sqrt((seq1[i-1, 0] - seq2[j-1, 0])**2 + 
+                           (seq1[i-1, 1] - seq2[j-1, 1])**2 +
+                           (seq1[i-1, 2] - seq2[j-1, 2])**2)
+            
+            # Apply trapezoidal weight to the test sequence frame
+            cost *= FRAME_WEIGHTS[i-1]
+            
+            # Find the minimum accumulation path
+            dtw_matrix[i, j] = cost + min(dtw_matrix[i-1, j],    # Insertion
+                                          dtw_matrix[i, j-1],    # Deletion
+                                          dtw_matrix[i-1, j-1])  # Match
+                                          
+    return dtw_matrix[n, m]
+
 def build_and_test():
     raw_train_data = {}
     max_energy = 0.0
@@ -138,12 +164,8 @@ def build_and_test():
         template1 = templates[word1]
         template2 = templates[word2]
         
-        total_distance = 0
-        for w in range(NUM_WINDOWS):
-            dist = np.sqrt((template1[w, 0] - template2[w, 0])**2 + 
-                           (template1[w, 1] - template2[w, 1])**2 +
-                           (template1[w, 2] - template2[w, 2])**2)
-            total_distance += dist * FRAME_WEIGHTS[w]
+        # Replaced Euclidean loop with DTW function call
+        total_distance = calculate_dtw_distance(template1, template2)
             
         print(f"Distance between [{word1}] and [{word2}]: {total_distance:.4f}")
 
@@ -173,13 +195,9 @@ def build_and_test():
             
             print(f"\nFile: {filename}")
             for word, template_seq in templates.items():
-                # Calculate Euclidean distance frame-by-frame and sum them up
-                total_distance = 0
-                for w in range(NUM_WINDOWS):
-                    dist = np.sqrt((test_seq[w, 0] - template_seq[w, 0])**2 + 
-                                   (test_seq[w, 1] - template_seq[w, 1])**2 +
-                                   (test_seq[w, 2] - template_seq[w, 2])**2)
-                    total_distance += dist * FRAME_WEIGHTS[w]
+                
+                # Replaced Euclidean loop with DTW function call
+                total_distance = calculate_dtw_distance(test_seq, template_seq)
                     
                 print(f"  -> Sequence Distance to {word}: {total_distance:.4f}")
                 
