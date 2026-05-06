@@ -4,9 +4,9 @@ from scipy.io import wavfile
 from itertools import combinations
 
 # Configuration
-WORDS = ["ON", "START", "LEFT", "RIGHT"]
+WORDS = ["ON", "START", "LEFT", "RIGHT", "UP", "DOWN", "OPEN", "CLOSE"]
 NUM_TRAIN_SAMPLES = 8
-NUM_TEST_SAMPLES = 12
+NUM_TEST_SAMPLES = 24
 
 # Sequence Configuration
 NUM_WINDOWS = 10
@@ -94,15 +94,21 @@ def calculate_dtw_distance(seq1, seq2, window=3):
     dtw_matrix = np.full((n + 1, m + 1), float('inf'))
     dtw_matrix[0, 0] = 0
     
+    # Feature weights to balance the 3D vector impact
+    W_E = 1.0
+    W_ZCR = 3.0
+    W_HP = 2.0
+    
     for i in range(1, n + 1):
         start_j = max(1, i - window)
         end_j = min(m + 1, i + window + 1)
         
         for j in range(start_j, end_j):
-            # Restored standard 3D Euclidean distance
-            cost = np.sqrt((seq1[i-1, 0] - seq2[j-1, 0])**2 + 
-                           (seq1[i-1, 1] - seq2[j-1, 1])**2 +
-                           (seq1[i-1, 2] - seq2[j-1, 2])**2)
+            # Removed np.sqrt for embedded performance (Squared Euclidean)
+            # Added weights back to ZCR and HP_Energy
+            cost = ((W_E * (seq1[i-1, 0] - seq2[j-1, 0]))**2 + 
+                    (W_ZCR * (seq1[i-1, 1] - seq2[j-1, 1]))**2 +
+                    (W_HP * (seq1[i-1, 2] - seq2[j-1, 2]))**2)
             
             cost *= FRAME_WEIGHTS[i-1]
             
@@ -118,7 +124,7 @@ def export_templates_to_c(templates, filename="templates.h"):
         f.write("#include <avr/pgmspace.h>\n")
         f.write("#include <stdint.h>\n\n")
         
-        f.write("#define NUM_WORDS 4\n")
+        f.write("#define NUM_WORDS 8\n")
         f.write("#define NUM_WINDOWS 10\n")
         f.write("#define NUM_FEATURES 3\n\n")
         
@@ -181,11 +187,11 @@ def build_and_test():
         print(f"Distance between [{word1}] and [{word2}]: {total_distance:.4f}")
 
     print("\n--- PASS 3: Testing with Sequence Matching ---")
-    expected_labels = ["START", "ON", "RIGHT", "LEFT", "START", "ON", "RIGHT", "LEFT", "START", "ON", "RIGHT", "LEFT"]
+    expected_labels = ["START", "ON", "RIGHT", "LEFT", "START", "ON", "RIGHT", "LEFT", "START", "ON", "RIGHT", "LEFT"] + ["UP"]*3 + ["DOWN"]*3 + ["OPEN"]*3 + ["CLOSE"]*3
     correct_predictions = 0
 
     for i in range(1, NUM_TEST_SAMPLES + 1):
-        filename = f"TEST_{i}.wav"
+        filename = f"ON_TEST/TEST_{i}.wav"
         if os.path.exists(filename):
             rate, data = wavfile.read(filename)
             test_seq = extract_raw_sequence(data)
