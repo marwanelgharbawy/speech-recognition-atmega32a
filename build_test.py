@@ -17,6 +17,48 @@ FRAME_WEIGHTS = np.array([0.5, 0.8, 1.0, 1.2, 1.5, 1.5, 1.2, 1.0, 0.8, 0.5])
 # # Flat weighting to ensure edge consonants ('F', 'T') are fully evaluated
 # FRAME_WEIGHTS = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
 
+def export_templates_to_c(templates, filename="templates.h"):
+    with open(filename, 'w') as f:
+        f.write("#ifndef TEMPLATES_H\n#define TEMPLATES_H\n\n")
+        f.write("#include <avr/pgmspace.h>\n")
+        f.write("#include <stdint.h>\n\n")
+        
+        f.write("#define NUM_WORDS 4\n")
+        f.write("#define NUM_WINDOWS 10\n")
+        f.write("#define NUM_FEATURES 2\n\n")
+        
+        f.write("const char word_labels[NUM_WORDS][8] = {")
+        f.write(", ".join([f'"{w}"' for w in WORDS]))
+        f.write("};\n\n")
+        
+        f.write("const uint8_t frame_weights[NUM_WINDOWS] PROGMEM = {5, 8, 10, 12, 15, 15, 12, 10, 8, 5};\n\n")
+        
+        f.write("const uint8_t word_templates[NUM_WORDS][NUM_WINDOWS][NUM_FEATURES] PROGMEM = {\n")
+        for w_idx, word in enumerate(WORDS):
+            # Print the comment line with the f-string
+            f.write(f"    // [{w_idx}] {word}\n")
+            
+            # Print the opening curly brace as a raw string literal
+            f.write("    {\n")
+            
+            seq = templates[word]
+            for i in range(NUM_WINDOWS):
+                e_val = int(min(max(seq[i, 0] * 255.0, 0), 255))
+                z_val = int(min(max(seq[i, 1] * 255.0, 0), 255))
+                
+                # Use standard string concatenation to completely avoid brace escaping logic
+                f.write("        {" + str(e_val) + ", " + str(z_val) + "}")
+                
+                if i < NUM_WINDOWS - 1:
+                    f.write(",")
+                f.write("\n")
+                
+            f.write("    }")
+            if w_idx < len(WORDS) - 1:
+                f.write(",")
+            f.write("\n")
+        f.write("};\n\n#endif // TEMPLATES_H\n")
+
 def trim_silence(signal, frame_length=160, click_blind_frames=12, noise_frames=5, noise_multiplier=1.5):
     num_frames = len(signal) // frame_length
     energies = np.array([np.sum(signal[i*frame_length : (i+1)*frame_length]**2) for i in range(num_frames)])
@@ -239,6 +281,9 @@ def build_and_test():
 
     train_accuracy = (correct_train_predictions / total_train_samples) * 100
     print(f"--- TRAINING ACCURACY: {train_accuracy:.2f}% ({correct_train_predictions}/{total_train_samples}) ---")
+    
+    # export
+    export_templates_to_c(templates)
 
 if __name__ == "__main__":
     build_and_test()
