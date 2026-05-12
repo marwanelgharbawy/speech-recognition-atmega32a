@@ -22,15 +22,15 @@ def record_word(ser, filename):
     print(f"Saved successfully as {filename}")
 
 if __name__ == '__main__':
-    word_name = "ALPHA"
-    total_samples_needed = 10
+    word_name = "TEST"
+    total_samples_needed = 12 + 12
     
     print(f"Opening {PORT} at {BAUD_RATE} baud...")
     try:
         ser = serial.Serial(PORT, BAUD_RATE, timeout=None)
         
-        for sample_number in range(1, total_samples_needed + 1):
-            output_filename = f"{word_name}_{sample_number}.wav"
+        for sample_number in range(13, total_samples_needed + 1):
+            output_filename = f"ON_TEST/{word_name}_{sample_number}.wav"
             record_word(ser, output_filename)
             
         ser.close()
@@ -53,3 +53,19 @@ if __name__ == '__main__':
         # 10. on
         # 11. right --
         # 12. left
+        
+        # 13. up --
+        # 14. up --
+        # 15. up --
+        
+        # 16. down --
+        # 17. down --
+        # 18. down --
+        
+        # 19. open --
+        # 20. open --
+        # 21. open --
+        
+        # 22. close --
+        # 23. close --
+        # 24. close --
